@@ -1,5 +1,5 @@
-// ShayaEarn PWA - v1
-const CACHE = 'shaya-v1';
+// ShayaEarn PWA - v4 - MUST match index.html shaya_version v4
+const CACHE = 'shaya-v4';
 const CORE = ['/', '/index.html', '/manifest.json', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -12,7 +12,6 @@ self.addEventListener('activate', e => {
 
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
-  // Don't cache API calls - always go to server
   if (e.request.url.includes('/api/')) {
     e.respondWith(fetch(e.request));
     return;
