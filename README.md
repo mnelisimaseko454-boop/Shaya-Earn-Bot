@@ -47,7 +47,7 @@ Trial: 20 Coins = 1 Day VIP
 - Frontend: `index.html` (Telegram Mini App + PWA)
 - Backend: `server.js` (Node.js + Express, saves to `db.json`)
 - Ads: OnClick In-Stream + Inpage - Ad-First on ALL Tasks/Offers
-- Offerwall: Giga Project `9752` - Coins + 3000 Rate
+- Offerwall: Giga Project - Coins + 3000 Rate
 - Bot: Telegram BotFather - Menu Button `💰 OPEN - Earn 
 
 ## ⚠️ Important
