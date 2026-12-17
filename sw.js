@@ -1,5 +1,5 @@
-// ShayaEarn PWA - v4 - MUST match index.html shaya_version v4
-const CACHE = 'shaya-v4';
+// ShayaEarn PWA - v5 - MUST match index.html shaya_version v5
+const CACHE = 'shaya-v5';
 const CORE = ['/', '/index.html', '/manifest.json', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', e => {
