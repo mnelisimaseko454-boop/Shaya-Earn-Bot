@@ -4,9 +4,10 @@
   "description": "ShayaEarn Bot - Quiz & Tasks - Earn Coins",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js & node bot.js"
   },
   "dependencies": {
-    "express": "^4.18.2"
+    "express": "^4.18.2",
+    "node-telegram-bot-api": "^0.64.0"
   }
 }
