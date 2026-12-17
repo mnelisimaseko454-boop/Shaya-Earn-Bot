@@ -1,7 +1,5 @@
-// ShayaEarn Bot - Server - PROFITABLE RATES
-// 1 Coin = R0.0025 SA / $0.00025 USA
-// Watch Ad = 5 Coins = R0.0125 (you earn ~R0.018, keep R0.0055)
-// Min Withdraw = 20,000 Coins = R50 / $5
+// ShayaEarn Bot - Server - PROFITABLE + NETWORK POSTS
+// 1 Coin = R0.0025 SA / $0.00025 USA | Watch Ad = 5 Coins | Min Withdraw 20,000 Coins = R50 / $5
 // Wallets: Capitec 1893275807 / TON UQDXI0fdp9uzSmWQoLf5CkhCqUfBj_clS25eHM5WOyxAxKHr / Tron TKDFHbQujk9dRiRbAUm6UzmPAWSo5USNSQ
 const express = require('express');
 const fs = require('fs');
@@ -25,13 +23,34 @@ if (!db.tasks.length) {
     { id: 6, title: 'Follow Instagram', reward_coins: 5, link: 'https://instagram.com' },
   ]; save();
 }
+// --- Notify Network ---
+async function notifyNetwork(text) {
+  const token = process.env.BOT_TOKEN;
+  const chat = process.env.NETWORK_CHAT_ID || '@ShayaEarnNetwork';
+  if (!token) return;
+  try {
+    await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: chat, text, parse_mode: 'Markdown', disable_web_page_preview: true })
+    });
+  } catch (e) {}
+}
 function getUser(id) {
-  if (!db.users[id]) db.users[id] = { user_id: id, name: 'Player', coins: 0, balance: 0, dailyAds: 0, dailyLimit: 10, lastDaily: '', tasksDone: [], level: 1, region: 'SA', country: 'ZA', created: new Date().toISOString() };
-  return db.users[id];
+  let isNew = false;
+  if (!db.users[id]) {
+    db.users[id] = { user_id: id, name: 'Player', coins: 0, balance: 0, dailyAds: 0, dailyLimit: 10, lastDaily: '', tasksDone: [], level: 1, region: 'SA', country: 'ZA', created: new Date().toISOString() };
+    isNew = true;
+  }
+  const u = db.users[id];
+  if (isNew) {
+    save();
+    notifyNetwork(`🎉 *New Member Joined ShayaEarn!*\n🆔 \`${id}\`\nWelcome! Earn Coins - Quiz, Tasks, Spin, VIP 👑\nJoin: https://t.me/ShayaEarnBot`);
+  }
+  return u;
 }
 function today() { return new Date().toDateString(); }
 function checkDaily(u) { if (u.lastDaily !== today()) { u.dailyAds = 0; u.lastDaily = today(); } }
-// --- IP -> Country ---
 function getClientIP(req) {
   const f = req.headers['x-forwarded-for'];
   if (f) return String(f).split(',')[0].trim();
@@ -45,8 +64,7 @@ async function getRegionFromIP(ip) {
     const r = await fetch('https://ipapi.co/' + encodeURIComponent(ip) + '/json/');
     const j = await r.json();
     const region = (j && j.country_code === 'ZA') ? 'SA' : 'USA';
-    ipCache[ip] = region;
-    return region;
+    ipCache[ip] = region; return region;
   } catch (e) { return 'SA'; }
 }
 function coinRate(region) { return region === 'USA' ? 0.00025 : 0.0025; }
@@ -54,11 +72,7 @@ app.get('/health', (req, res) => res.json({ ok: true, app: 'ShayaEarn' }));
 app.get('/api/user/:id', async (req, res) => {
   const u = getUser(req.params.id);
   checkDaily(u);
-  // Server IP check - if user has no region yet, detect from IP
-  if (!u.regionSet) {
-    u.region = await getRegionFromIP(getClientIP(req));
-    u.regionSet = true;
-  }
+  if (!u.regionSet) { u.region = await getRegionFromIP(getClientIP(req)); u.regionSet = true; }
   save();
   res.json({ user_id: u.user_id, name: u.name, coins: u.coins, points: u.coins, balance: u.balance, dailyAds: u.dailyAds, dailyLimit: u.dailyLimit, level: u.level, region: u.region, coinRate: coinRate(u.region) });
 });
@@ -68,7 +82,6 @@ app.post('/api/set-name', (req, res) => {
   const u = getUser(user_id); if (name) u.name = name; save();
   res.json({ success: true });
 });
-// Allow frontend to tell server its detected region (more reliable than Render IP)
 app.post('/api/set-region', (req, res) => {
   const { user_id, region } = req.body || {};
   if (!user_id) return res.json({ success: false });
@@ -146,39 +159,6 @@ app.post('/api/withdraw', (req, res) => {
   const u = getUser(user_id);
   if (u.coins < 20000 && u.balance < 50) return res.json({ success: false, error: 'Min 20,000 Coins / R50 / $5 needed' });
   db.withdrawals.push({ user_id, method, wallet, coins: u.coins, balance: u.balance, region: u.region, date: new Date().toISOString(), status: 'pending' });
+  const coinsUsed = u.coins;
   u.coins = 0; u.balance = 0; save();
-  res.json({ success: true, msg: 'Withdrawal sent to Admin for approval' });
-});
-app.post('/api/verify-topup', (req, res) => {
-  const { txHash } = req.body || {};
-  if (!txHash || txHash.length < 6) return res.json({ valid: false, error: 'Paste valid EFT ref / Tx Hash' });
-  res.json({ valid: true, details: 'Topup ref: ' + txHash + ' - Admin check manually' });
-});
-app.post('/api/vip', (req, res) => {
-  const { user_id, action, targetLevel, packageId, proof } = req.body || {};
-  const u = getUser(user_id || 'guest');
-  if (action === 'info') {
-    const levels = {}; for (let i = 1; i <= 20; i++) levels[i] = { adLimit: 10 };
-    return res.json({ level: u.level, levels });
-  }
-  if (action === 'trial') {
-    if (u.coins < 20) return res.json({ msg: 'Need 20 Coins for trial' });
-    u.coins -= 20; u.level = 2; save(); return res.json({ msg: 'VIP Trial activated 1 Day!' });
-  }
-  if (action === 'levelup') {
-    const costs = [0,100,200,350,500,750,1000,1300,1700,2100,2600,3200,3800,4500,5500,6500,8000,10000,13000,18000];
-    const cost = costs[targetLevel - 1] || 0;
-    if (u.coins < cost) return res.json({ msg: 'Need ' + cost + ' Coins' });
-    u.coins -= cost; u.level = targetLevel; save(); return res.json({ msg: 'VIP Level ' + targetLevel + ' unlocked!' });
-  }
-  if (action === 'topup_request' || action === 'upgrade_request') {
-    db.topups.push({ user_id, action, packageId, targetLevel, proof, date: new Date().toISOString() }); save();
-    return res.json({ msg: 'Request sent to Admin. Wallets: Capitec 1893275807 / TON UQDXI0fdp9uzSmWQoLf5CkhCqUfBj_clS25eHM5WOyxAxKHr / Tron TKDFHbQujk9dRiRbAUm6UzmPAWSo5USNSQ' });
-  }
-  res.json({ msg: 'OK' });
-});
-app.get('/api/ref/:ref', (req, res) => {
-  res.json({ ref: req.params.ref, link: 'https://t.me/ShayaEarnBot?start=ref_' + req.params.ref });
-});
-app.get('*', (req, res) => res.sendFile(path.join(__dirname, 'index.html')));
-app.listen(PORT, () => console.log('ShayaEarn running on ' + PORT));
+  notifyNetwork(`💸 *New Withdrawal Request*\n👤 ${u.name} (\`${u.user_id}\`)\n💰 ${coinsUsed} Coins\n🏦 ${method} - \`${wallet}\`\n📍 ${u.region}\
