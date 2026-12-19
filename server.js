@@ -32,6 +32,18 @@ async function notifyNetwork(text) {
     });
   } catch (e) {}
 }
+// ===== NEW - SEND TO ADMIN DM - VIP / TOPUP / WITHDRAW =====
+async function notifyAdmin(text) {
+  const token = process.env.BOT_TOKEN;
+  const adminId = process.env.ADMIN_ID;
+  if (!token || !adminId) { console.log('notifyAdmin skipped - ADMIN_ID or BOT_TOKEN missing'); return; }
+  try {
+    await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: adminId, text, parse_mode: 'Markdown', disable_web_page_preview: true })
+    });
+  } catch (e) { console.log('notifyAdmin failed', e.message); }
+}
 function getUser(id) {
   let isNew = false;
   if (!db.users[id]) {
@@ -154,6 +166,7 @@ app.post('/api/withdraw', (req, res) => {
   const coinsUsed = u.coins;
   u.coins = 0; u.balance = 0; save();
   notifyNetwork(`💸 *New Withdrawal Request*\n👤 ${u.name} (\`${u.user_id}\`)\n💰 ${coinsUsed} Coins\n🏦 ${method} - \`${wallet}\`\n📍 ${u.region}`);
+  notifyAdmin(`💸 *WITHDRAW REQUEST - ShayaEarn*\n\n👤 ${u.name} (\`${u.user_id}\`)\n💰 ${coinsUsed} Coins / Balance R50 / $5\n🏦 ${method} - \`${wallet}\`\n📍 ${u.region}\n\n✅ Check Capitec / Wallet, pay them, then mark as paid in db.json`);
   res.json({ success: true, msg: 'Withdrawal sent to Admin' });
 });
 app.post('/api/verify-topup', (req, res) => {
@@ -162,7 +175,7 @@ app.post('/api/verify-topup', (req, res) => {
   res.json({ valid: true, details: 'Topup ref: ' + txHash + ' - Admin check manually' });
 });
 app.post('/api/vip', (req, res) => {
-  const { user_id, action, targetLevel, packageId, proof } = req.body || {};
+  const { user_id, action, targetLevel, packageId, proof, payMethod } = req.body || {};
   const u = getUser(user_id || 'guest');
   if (action === 'info') {
     const levels = {}; for (let i = 1; i <= 20; i++) levels[i] = { adLimit: 10 };
@@ -172,6 +185,7 @@ app.post('/api/vip', (req, res) => {
     if (u.coins < 20) return res.json({ msg: 'Need 20 Coins for trial' });
     u.coins -= 20; u.level = 2; save();
     notifyNetwork(`👑 *VIP Trial Activated*\n👤 ${u.name} (\`${u.user_id}\`)\n⭐ L2 Trial - 1 Day`);
+    notifyAdmin(`👑 *VIP TRIAL - ShayaEarn*\n\n👤 ${u.name} (\`${u.user_id}\`)\n⭐ L2 Trial - 1 Day - 20 Coins paid\nNo action needed - auto-activated`);
     return res.json({ msg: 'VIP Trial activated 1 Day!' });
   }
   if (action === 'levelup') {
@@ -180,14 +194,34 @@ app.post('/api/vip', (req, res) => {
     if (u.coins < cost) return res.json({ msg: 'Need ' + cost + ' Coins' });
     u.coins -= cost; u.level = targetLevel; save();
     notifyNetwork(`👑 *VIP Upgrade!*\n👤 ${u.name} (\`${u.user_id}\`)\n⭐ Now L${targetLevel} - ${cost} Coins`);
+    notifyAdmin(`👑 *VIP UPGRADE (Coins) - ShayaEarn*\n\n👤 ${u.name} (\`${u.user_id}\`)\n⭐ Now L${targetLevel} - ${cost} Coins paid\nNo action needed - auto-activated`);
     return res.json({ msg: 'VIP Level ' + targetLevel + ' unlocked!' });
   }
   if (action === 'topup_request' || action === 'upgrade_request') {
-    db.topups.push({ user_id, action, packageId, targetLevel, proof, date: new Date().toISOString() }); save();
-    notifyNetwork(`💰 *New Topup / VIP Request*\n👤 ${u.name} (\`${u.user_id}\`)\n📦 ${packageId || ''} / Level ${targetLevel || ''}\n🧾 Ref: ${proof || ''}`);
+    db.topups.push({ user_id, action, packageId, targetLevel, proof, payMethod, date: new Date().toISOString() }); save();
+    if (action === 'topup_request') {
+      notifyNetwork(`💰 *New Topup / VIP Request*\n👤 ${u.name} (\`${u.user_id}\`)\n📦 ${packageId || ''} / Level ${targetLevel || ''}\n🧾 Ref: ${proof || ''}`);
+      notifyAdmin(`💰 *TOPUP REQUEST - ShayaEarn*\n\n👤 ${u.name} (\`${u.user_id}\`)\n📦 Package: ${packageId || ''}\n🧾 Ref: ${proof || ''}\n🏦 Check Capitec 1893275807 / TON / USDT\n\n✅ If paid, add Coins manually in db.json or /api/admin-approve`);
+    } else {
+      notifyNetwork(`👑 *New VIP Upgrade Request*\n👤 ${u.name} (\`${u.user_id}\`)\n⭐ Wants L${targetLevel || ''} - ${payMethod || ''}\n🧾 Ref: ${proof || ''}`);
+      notifyAdmin(`👑 *VIP UPGRADE REQUEST - ShayaEarn*\n\n👤 ${u.name} (\`${u.user_id}\`)\n⭐ Wants L${targetLevel || ''} - ${payMethod || 'Capitec'}\n🧾 Ref: ${proof || ''}\n🏦 Check Capitec 1893275807 / TON / USDT\n\n✅ If paid, approve: set level to ${targetLevel || 2} in db.json`);
+    }
     return res.json({ msg: 'Request sent to Admin. Wallets: Capitec 1893275807 / TON UQDXI0fdp9uzSmWQoLf5CkhCqUfBj_clS25eHM5WOyxAxKHr / Tron TKDFHbQujk9dRiRbAUm6UzmPAWSo5USNSQ' });
   }
   res.json({ msg: 'OK' });
+});
+// ===== ADMIN APPROVE - so you can approve from Telegram / browser without editing db.json =====
+app.post('/api/admin-approve', (req, res) => {
+  const { key, user_id, type, level, coins } = req.body || {};
+  if (key !== (process.env.ADMIN_SECRET || 'shaya123')) return res.json({ success: false, error: 'Wrong admin key' });
+  const u = getUser(user_id);
+  if (type === 'topup') { u.coins += Math.floor(coins || 0); save(); notifyAdmin(`✅ Topup approved for ${u.name} (\`${u.user_id}\`) - +${coins} Coins`); return res.json({ success: true, coins: u.coins }); }
+  if (type === 'vip') { u.level = parseInt(level) || 2; save(); notifyAdmin(`✅ VIP approved for ${u.name} (\`${u.user_id}\`) - Now L${u.level}`); return res.json({ success: true, level: u.level }); }
+  if (type === 'withdraw_paid') {
+    const w = db.withdrawals.find(x => String(x.user_id) === String(user_id) && x.status === 'pending');
+    if (w) w.status = 'paid'; save(); return res.json({ success: true });
+  }
+  return res.json({ success: false, error: 'Unknown type' });
 });
 app.get('/api/ref/:ref', (req, res) => {
   res.json({ ref: req.params.ref, link: 'https://t.me/ShayaEarnBot?start=ref_' + req.params.ref });
